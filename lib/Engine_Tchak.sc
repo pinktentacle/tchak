@@ -12,6 +12,10 @@
 // is left (an open "tsss" or a closed "ts"). Each onset is sent to the
 // script with the time it began, on the server's own clock (Sweep), which
 // the script lines up with its clock from a regular message (/tchak/lv).
+// A quiet microphone (a phone's, with no gain control) is lifted for the
+// detectors until its room's floor is at -48 dBFS, by 30 dB at most, and
+// an onset from it counts only if it stands out of that floor; the levels
+// go to the script as they are, with the lift beside them.
 //
 // THE KIT. Sixteen voices. Modelled: a kick (a skin's fundamental bent by
 // the strike, two upper modes, the beater), a snare (the batter head's
@@ -36,6 +40,8 @@
 //   place(v, pan, gain), send(v, x)   v 16 is the bass
 //   bass(freq, vel, dur), bass_cut(), bass_sound(k)   0 finger 1 synth 2 sub
 //   mic(on), micgain(x), thresh(x) the microphone, and how sure an onset must be
+//                                  (from the microphone, also how far it must
+//                                  stand out of the room's floor)
 //   mouth(kind, vel, var)          the demo beatboxer (1 boum 2 pf 3 ts 4 tsss 5 k)
 //   mouth_level(x)                 how loud you hear it
 //   click(vel)                     the drummer's sticks, counting in
@@ -44,9 +50,13 @@
 //   space(x), level(x)
 //
 //   to the script (OSC, port 10111):
-//   /tchak/hit id t peak low mid high centroid flatness
-//   /tchak/tail id high_left total_left
-//   /tchak/lv t level
+//   /tchak/hit id t peak low mid high centroid flatness lift
+//                                  lift: what the detectors heard the
+//                                  microphone raised by (1: not at all;
+//                                  always 1 with the microphone off)
+//   /tchak/tail id high_left total_left   high_left: from the microphone,
+//                                  over the room's own hiss
+//   /tchak/lv t level lift
 
 Engine_Tchak : CroneEngine {
 	classvar <nDrums = 16;
@@ -71,16 +81,33 @@ Engine_Tchak : CroneEngine {
 			SynthDef(\tchak_ear, {
 				var mic = SoundIn.ar(0) * \micgain.kr(1).lag(0.1) * \mic.kr(0).lag(0.05);
 				var in = mic + In.ar(\mouth.ir(0));
-				var chain = FFT(LocalBuf(512), in, 0.5, 1);
 				// (Amplitude.kr on an audio input runs its times 64 times too fast)
+				var tot = A2K.kr(Amplitude.ar(in, 0.001, 0.03));
+				// A QUIET MICROPHONE. A phone's microphone, with no gain control
+				// of its own, can bring a beatboxer 40 to 55 dB under full scale
+				// in a room 65 to 72 dB under. The room's floor is the level's
+				// low (it falls at once and rises slowly); what the detectors
+				// listen to is lifted until that floor is at -48 dBFS, by 30 dB
+				// at most, so such a microphone finds the onsets a near one does.
+				// An onset then counts only if its peak stands out of the floor,
+				// by 6 dB at the default sensitivity (11 at 0 %, 4 at 100 %):
+				// lifted, the room's own noise would be heard as sounds. The
+				// levels sent to the script stay as they are, the lift beside
+				// them. The demo beatboxer (the microphone off) is heard exactly
+				// as before: no lift, no gate.
+				var micOn = \mic.kr(0);
+				var quiet = LagUD.kr(tot, 6, 0.15).max(1e-6);
+				var lift = 1 + (((0.004 / quiet).clip(1, 31.6).lag(0.5) - 1) * micOn);
+				var chain = FFT(LocalBuf(512), in * lift, 0.5, 1);
 				var low = A2K.kr(Amplitude.ar(LPF.ar(LPF.ar(in, 200), 200), 0.001, 0.03));
 				// the spectral onsets miss a "boum" that follows a "pf" closely:
-				// a second detector, on the lows rising fast above their recent level
-				var lowOn = low > ((LagUD.kr(low, 0.06, 0.12) * 2.2) + 0.012);
+				// a second detector, on the lows rising fast above their recent
+				// level (lifted too: its step of 0.012 is an absolute one)
+				var lowL = low * lift;
+				var lowOn = lowL > ((LagUD.kr(lowL, 0.06, 0.12) * 2.2) + 0.012);
 				var onset = Trig1.kr((Onsets.kr(chain, \thresh.kr(0.3), \rcomplex, 0.8, 0.05, 8, 11) + lowOn) > 0, 0.05);
 				var mid = A2K.kr(Amplitude.ar(BPF.ar(in, 1500, 1.2), 0.001, 0.03));
 				var high = A2K.kr(Amplitude.ar(HPF.ar(HPF.ar(in, 5000), 5000), 0.001, 0.03));
-				var tot = A2K.kr(Amplitude.ar(in, 0.001, 0.03));
 				// the spectrum comes a window late: weigh it with the loudness as late
 				var lw = DelayN.kr(tot, 0.02, 512 / SampleRate.ir);
 				var w = Lag.kr(lw, 0.012).max(1e-6);
@@ -91,15 +118,22 @@ Engine_Tchak : CroneEngine {
 				var id = PulseCount.kr(onset);
 				var d1 = TDelay.kr(onset, 0.03), d2 = TDelay.kr(onset, 0.085);
 				var pt = Peak.kr(tot, onset), pl = Peak.kr(low, onset), pm = Peak.kr(mid, onset), ph = Peak.kr(high, onset);
-				SendReply.kr(d1, '/tchak/hit', [id, t0, pt, pl, pm, ph, cen, flat]);
-				SendReply.kr(d2, '/tchak/tail', [id, high / ph.max(1e-6), tot / pt.max(1e-6)]);
-				SendReply.kr(Impulse.kr(20), '/tchak/lv', [now, A2K.kr(Amplitude.ar(in, 0.003, 0.12))]);
+				var stands = (pt > (Latch.kr(quiet, onset) * (\thresh.kr(0.3) * 6).clip(1.6, 3.6))).max(1 - micOn);
+				// the hiss left at 85 ms, over the room's own: with a quiet
+				// microphone the room's hiss alone can be a tenth of a "ts" and
+				// make a closed one open. The band's floor before the onset is
+				// taken out, half again over it (a steady hiss rarely reads
+				// higher above its floor); the microphone only
+				var hiss = Latch.kr(LagUD.kr(high, 6, 0.15), onset) * 1.5 * micOn;
+				SendReply.kr(d1 * stands, '/tchak/hit', [id, t0, pt, pl, pm, ph, cen, flat, Latch.kr(lift, onset)]);
+				SendReply.kr(d2 * stands, '/tchak/tail', [id, (high - hiss).max(0) / ph.max(1e-6), tot / pt.max(1e-6)]);
+				SendReply.kr(Impulse.kr(20), '/tchak/lv', [now, A2K.kr(Amplitude.ar(in, 0.003, 0.12)), lift]);
 			}),
 
 			// ----------------------------------------------- the demo beatboxer
 			// each sound to the ear, and to the room as loud as asked
 			SynthDef(\tchak_m_boum, {
-				var v = \vel.ir(0.8), k = 1 + (0.15 * \var.ir(0));
+				var v = \vel.ir(0.8), k = 1 + (0.15 * \vary.ir(0));
 				var f = 62 * k * EnvGen.kr(Env([2.2, 1], [0.035], -3));
 				var lips = SinOsc.ar(f) * EnvGen.ar(Env.perc(0.002, 0.11, 1, -4));
 				var pop = LPF.ar(WhiteNoise.ar, 320) * EnvGen.ar(Env.perc(0.001, 0.015)) * 0.5;
@@ -111,7 +145,7 @@ Engine_Tchak : CroneEngine {
 			}),
 			SynthDef(\tchak_m_pf, {
 				// the lips' burst, then the breath through them: most of it 1.5-5 kHz
-				var v = \vel.ir(0.8), c = 2600 * (1 + (0.25 * \var.ir(0)));
+				var v = \vel.ir(0.8), c = 2600 * (1 + (0.25 * \vary.ir(0)));
 				var p = BPF.ar(WhiteNoise.ar, 900, 0.9) * EnvGen.ar(Env.perc(0.0005, 0.008)) * 2.2;
 				var f = LPF.ar(BPF.ar(BPF.ar(WhiteNoise.ar, c, 0.8), c * 1.15, 0.9), 6000) * EnvGen.ar(Env.perc(0.004, 0.09, 1, -3));
 				var sig = (p + (f * 2.6)) * v * 0.5;
@@ -120,7 +154,7 @@ Engine_Tchak : CroneEngine {
 				Out.ar(\room.ir(0), (sig * \hear.ir(0.5)).dup);
 			}),
 			SynthDef(\tchak_m_ts, {
-				var v = \vel.ir(0.8), c = 7500 * (1 + (0.12 * \var.ir(0)));
+				var v = \vel.ir(0.8), c = 7500 * (1 + (0.12 * \vary.ir(0)));
 				var t = HPF.ar(WhiteNoise.ar, 3000) * EnvGen.ar(Env.perc(0.0005, 0.003));
 				var s = HPF.ar(BPF.ar(WhiteNoise.ar, c, 0.6), 5000) * EnvGen.ar(Env.perc(0.003, \len.ir(0.05), 1, -4));
 				var sig = (t + (s * 1.6)) * v * 0.45;
@@ -129,7 +163,7 @@ Engine_Tchak : CroneEngine {
 				Out.ar(\room.ir(0), (sig * \hear.ir(0.5)).dup);
 			}),
 			SynthDef(\tchak_m_k, {
-				var v = \vel.ir(0.8), c = 2400 * (1 + (0.2 * \var.ir(0)));
+				var v = \vel.ir(0.8), c = 2400 * (1 + (0.2 * \vary.ir(0)));
 				var sig = BPF.ar(WhiteNoise.ar, c, 0.4) * EnvGen.ar(Env.perc(0.0005, 0.014)) * 5.5;
 				sig = (sig + (Ringz.ar(Impulse.ar(0), c * 0.7, 0.012) * 0.3)) * v * 0.5;
 				Line.kr(0, 0, 0.1, doneAction: 2);
@@ -155,7 +189,7 @@ Engine_Tchak : CroneEngine {
 			}),
 			// a snare: the batter head's modes, the shell, the wires, the stick
 			SynthDef(\tchak_snare, {
-				var v = \vel.ir(0.8), tune = \tune.ir(1), rim = \var.ir(0), f0 = 190 * tune;
+				var v = \vel.ir(0.8), tune = \tune.ir(1), rim = \vary.ir(0), f0 = 190 * tune;
 				var exc = LPF.ar(Impulse.ar(0), 2500 + (7000 * v));
 				var head = Mix(Ringz.ar(exc, f0 * bessel, [0.2, 0.13, 0.1, 0.09, 0.07, 0.06, 0.05, 0.04],
 					[1, 0.8, 0.6, 0.5, 0.45, 0.4, 0.3, 0.25] * (1 + (rim * [0, 0.2, 0.5, 0.6, 0.8, 1, 1, 1]))));
@@ -389,7 +423,7 @@ Engine_Tchak : CroneEngine {
 				} {
 					case
 					{ v == 0 } { Synth.tail(grpD, \tchak_kick, common) }
-					{ v == 1 } { Synth.tail(grpD, \tchak_snare, common ++ [\var, var_]) }
+					{ v == 1 } { Synth.tail(grpD, \tchak_snare, common ++ [\vary, var_]) }
 					{ v == 2 } { Synth.tail(grpD, \tchak_rim, common) }
 					{ v >= 3 and: { v <= 5 } } {
 						hat.set(\vel, vel, \tune, tune, \dec, [0.055, 0.8, 0.035][v - 3], \dark, [0, 0, 0.6][v - 3],
@@ -441,7 +475,7 @@ Engine_Tchak : CroneEngine {
 		this.addCommand("mouth", "iff", { arg msg;
 			var k = msg[1].asInteger.clip(1, 5), vel = msg[2].clip(0, 1.5), var_ = msg[3].clip(-1, 1);
 			var def = [\tchak_m_boum, \tchak_m_pf, \tchak_m_ts, \tchak_m_ts, \tchak_m_k][k - 1];
-			Synth.tail(grpM, def, [\out, mouthBus, \room, bus, \hear, mouthLevel, \vel, vel, \var, var_,
+			Synth.tail(grpM, def, [\out, mouthBus, \room, bus, \hear, mouthLevel, \vel, vel, \vary, var_,
 				\len, (k == 4).if(0.28, 0.05)]);
 		});
 		this.addCommand("mouth_level", "f", { arg msg; mouthLevel = msg[1].clip(0, 2) });

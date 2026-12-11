@@ -93,7 +93,7 @@ local heard_any = false
 local sync = { buf = {}, i = 0, off = nil }
 local own = {}              -- the sticks we played lately: { t, vel } (for the bleed)
 local bleed = { amp = 0, lag = nil, seen = {} }
-local live_avg = 0.05
+local live_avg, live_n = 0.05, 0   -- the player's usual peak, over how many hits
 local pops = {}             -- the sounds just heard: { t, z, f } (they fly from the mouth)
 
 local send_kit, send_bass_sound   -- the kit and the bass follow the style (below)
@@ -624,7 +624,7 @@ local function srv_to_lua(t)
   return util.time() - 0.05
 end
 
-local function on_lv(t, level)
+local function on_lv(t, level, lift)
   local o = util.time() - t
   sync.i = sync.i % 40 + 1
   sync.buf[sync.i] = o
@@ -633,7 +633,9 @@ local function on_lv(t, level)
   -- a restarted engine starts its clock again: forget the old offsets
   if sync.off and o < sync.off - 1 then sync.buf = { o }; sync.i = 1; m = o end
   sync.off = m
-  mic_level = level or 0
+  -- the level as the ear hears it: a quiet microphone lifted (lift 1 with
+  -- the microphone off), so the mouth opens with a phone's voice too
+  mic_level = (level or 0) * (lift or 1)
   if mic_level > 0.002 then heard_any = true end
 end
 
@@ -679,10 +681,14 @@ local function on_hit(a)
   if not (id and t and peak) then return end
   local src = input()
   if src == "taps" then return end
+  -- the gate is on the level the ear heard: a quiet microphone comes
+  -- lifted (a[9], 1 to 31.6), its room's floor near -48 dBFS, and what does
+  -- not stand out of that floor the engine has dropped already
+  local lift = a[9] or 1
   local gate = 0.02 * 10 ^ (-1.5 * sensitivity())
-  if peak < gate then return end
+  if peak * lift < gate then return end
   local tl = srv_to_lua(t)
-  local h = { peak = peak, low = a[4], mid = a[5], high = a[6], cen = a[7], flat = a[8] }
+  local h = { peak = peak, low = a[4], mid = a[5], high = a[6], cen = a[7], flat = a[8], lift = lift }
   local pt = E.point(h)
   local z = E.classify(ear, pt)
   -- the count-in, in the room: what the microphone hears of our sticks
@@ -701,14 +707,18 @@ local function on_hit(a)
   end
   if src == "voice" and is_bleed(tl, peak) then return end
   mic_hot = util.time()
-  live_avg = live_avg + 0.15 * (peak - live_avg)
+  -- the strength of a hit is against the player's own usual peak, so a far
+  -- or quiet microphone plays as loud as a near one: the mean of the first
+  -- hits (from the first, not from a guess), then a running average
+  live_n = live_n + 1
+  live_avg = live_avg + math.max(0.15, 1 / live_n) * (peak - live_avg)
   local f = 0.5
   if rec and rec.T0 then f = (((tl - (lat[src] or 0)) - rec.T0) / rec.bd / 4) % 1
   elseif cyc_start and section ~= "idle" then f = ((tl - cyc_start) / cyc_dur) % 1 end
   pops[#pops + 1] = { t = util.time(), z = z, f = f }
   if #pops > 8 then table.remove(pops, 1) end
   if live_play() and not (section ~= "idle" and not recording_view()) then
-    drum_now(({ "kick", "snare", "hat" })[z], util.clamp((peak / math.max(live_avg, 1e-4)) ^ 0.5 * 0.8, 0.3, 1.2))
+    drum_now(({ "kick", "snare", "hat" })[z], util.clamp((peak / math.max(live_avg, 1e-6)) ^ 0.5 * 0.8, 0.3, 1.2))
   end
   add_tap(tl - (lat[src] or 0) - params:get("latency") / 1000, z, nil, { pt = pt, peak = peak, id = id })
   dirty = true
@@ -727,7 +737,7 @@ local function on_tail(a)
 end
 
 local function osc_in(path, args)
-  if path == "/tchak/lv" then on_lv(args[1], args[2])
+  if path == "/tchak/lv" then on_lv(args[1], args[2], args[3])
   elseif path == "/tchak/hit" then on_hit(args)
   elseif path == "/tchak/tail" then on_tail(args) end
 end
@@ -1369,6 +1379,7 @@ for _, s in ipairs(G.STYLES) do STYLE_NAMES[#STYLE_NAMES + 1] = s.name end
 
 local function mic_on()
   engine.mic((input() == "voice") and 1 or 0)
+  live_n = 0   -- another input, another level: learn it again
 end
 
 local function add_params()
@@ -1413,7 +1424,7 @@ local function add_params()
   params:add_option("monitor", "you listen on", { "headphones", "speakers" }, 2)
   params:add_option("live", "drums as you beatbox", { "never", "with headphones", "always" }, 2)
   params:add_control("micgain", "mic gain", controlspec.new(0.25, 8, "exp", 0, 1, "x"))
-  params:set_action("micgain", function(v) engine.micgain(v) end)
+  params:set_action("micgain", function(v) engine.micgain(v); live_n = 0 end)
   params:add_control("sens", "sensitivity", controlspec.new(0, 100, "lin", 1, 60, "%"))
   params:set_action("sens", function(v) engine.thresh(0.6 - 0.45 * v / 100) end)
   params:add_option("rec_bars", "bars recorded", { "1", "2", "4" }, 2)

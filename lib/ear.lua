@@ -2,8 +2,9 @@
 --
 -- Each onset comes from the engine with the peaks of three bands (under
 -- 200 Hz, around 1.5 kHz, over 5 kHz) and of the whole over its first
--- 30 ms, and its spectral centroid and flatness weighted by loudness.
--- Three numbers place a sound:
+-- 30 ms, and its spectral centroid and flatness weighted by loudness (and
+-- how much it lifted a quiet microphone to hear it). Three numbers place a
+-- sound:
 --
 --   c   where its energy lies: log2(centroid / 1 kHz)
 --   m   the middle against the hiss: ln(mid / high), within -3..3
@@ -54,7 +55,11 @@ function E.reset(ear) ear.protos = copy(E.DEFAULT) end
 -- the features of a hit -> the point that places it
 function E.point(h)
   local c = math.log(math.max(h.cen or 1000, 40) / 1000) / math.log(2)
-  local m = math.log(((h.mid or 0) + 1e-4) / ((h.high or 0) + 1e-4))
+  -- the bands are read at the level the ear heard them: a quiet
+  -- microphone's come with the engine's lift (1 otherwise), and the small
+  -- floor under them shrinks by as much, so their ratio is not flattened
+  local e = 1e-4 / (h.lift or 1)
+  local m = math.log(((h.mid or 0) + e) / ((h.high or 0) + e))
   local f = util.clamp(h.flat or 0.3, 0, 1)
   -- a sound mostly under 200 Hz in its first 30 ms is a boum, even under
   -- the hiss of an open hat still ringing (the hiss pulls its centroid up

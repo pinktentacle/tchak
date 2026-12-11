@@ -42,13 +42,16 @@ the grid, the keys or a MIDI pad, or let the demo beatboxer show you.
 **Beatboxing.** Three sounds are enough: a low *boum* for the kick, a
 *tchak*, *pf* or *k* for the snare, a *ts* for the hi-hat; hold it,
 *tsss*, for an open hat. Say them as you like: after each recording the
-ear learns where your voice puts them, so the second take is heard better
-than the first. With **headphones** the drums can play along as you
-beatbox (*drums as you beatbox*) and the band keeps playing while you
-record a new groove over it. With **speakers** (the default) the band
-stops while you record, the count-in is quiet sticks, and tchak learns
-how loud those sticks come back into the microphone so as not to take
-them for you.
+ear learns where your voice puts them, so the second take is heard
+better than the first. With **headphones** the drums can play along as
+you beatbox (*drums as you beatbox*) and the band keeps playing while
+you record a new groove over it. With **speakers** (the default) the
+band stops while you record, the count-in is quiet sticks, and tchak
+learns how loud those sticks come back into the microphone so as not to
+take them for you. A quiet microphone (a phone's has no gain control of
+its own) is heard as a loud one: what the ear listens to is lifted from
+the room's own floor, by 30 dB at most, and a sound counts only if it
+stands out of that floor, so the room's noise is not taken for one.
 
 **Tapping.** While recording, the whole grid is three pads (columns 1-5
 kick, 6-11 snare, 12-16 hi-hat); K2 is a kick and K3 a snare; a MIDI pad
@@ -126,7 +129,10 @@ middle above its hiss, *k* 1.7 kHz, *ts* 10 kHz nearly all hiss; open
 hats leave 0.20 to 0.35 of their hiss after 85 ms, closed ones under
 0.05. The ear
 was tuned on that synthetic voice only: **your voice is the real test**,
-and the first take is the hardest.
+and the first take is the hardest. With a synthetic microphone (taps at
+-45 dBFS in a -65 dBFS room): 25 hits heard of 26 (19 without the lift),
+at -55 dBFS 24 (12 without), the room alone none; at -20 dBFS in a
+-45 dBFS room 27 (28 without).
 
 **Level and load** (norns-js, the band playing): RMS 0.12 at energy 50
 with either kit, 0.14 at 95, peaks 0.58 to 0.76. Each drum's level was
