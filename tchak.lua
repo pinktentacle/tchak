@@ -19,6 +19,7 @@
 --   per pulse; the bottom row:
 --   record, play, solo, energy,
 --   mutes
+--   (64 and 256: see README)
 
 engine.name = "Tchak"
 
@@ -41,6 +42,11 @@ local function skip_splash()
 end
 
 local g = grid.connect()
+-- the grid's keys across and down: 8 x 8, 16 x 8 or 16 x 16
+local function grid_size()
+  local c, r = g.cols or 0, g.rows or 0
+  return c > 0 and math.min(c, 16) or 16, r > 0 and math.min(r, 16) or 8
+end
 local m_in, m_out
 
 local DATA = _path.data .. "tchak/"
@@ -1058,33 +1064,65 @@ function redraw()
 end
 
 -- ------------------------------------------------------------------------
--- the grid
+-- the grid: the kit's lanes, the bass, a column a pulse; then what is played
+-- and muted. On 64 keys, half the cycle (eight pulses, or six of twelve). On
+-- 256, rows 10 to 16 are the three pads, to play along.
 
 local held = {}
 local zone_flash = nil
-local ROW_LANE = { [1] = 1, [2] = "open", [3] = 2, [4] = 3, [5] = 4 }
+local second_half = false
 local MUTES = { "kick", "snare", "hats", "cymbals", "perc", "bass" }
 
+-- by the number of keys: the bass' row, the first keys of what is played,
+-- of the energy and of the mutes, the half of the cycle, the pads' first row
+local LAYOUT = {
+  [64] = { bass = 6, rec = { 1, 7 }, play = { 2, 7 }, solo = { 3, 7 }, energy = { 5, 7 },
+    mutes = { 1, 8 }, half = { 8, 8 } },
+  [128] = { bass = 7, rec = { 1, 8 }, play = { 2, 8 }, solo = { 3, 8 }, energy = { 5, 8 },
+    mutes = { 10, 8 } },
+  [256] = { bass = 7, rec = { 1, 8 }, play = { 2, 8 }, solo = { 3, 8 }, energy = { 5, 8 },
+    mutes = { 10, 8 }, pads = 10 },
+}
+
+local function grid_layout()
+  local cols, rows = grid_size()
+  return LAYOUT[cols < 16 and 64 or (rows > 8 and 256 or 128)]
+end
+
+-- the pads: low, middle, high (on sixteen columns, whatever the grid's size)
 local function zone_of_x(x)
+  x = (x - 0.5) * 16 / grid_size() + 0.5
   if x <= 5 then return 1 end
   if x <= 11 then return 2 end
   return 3
+end
+
+-- the pulses shown: the first one less one, how many
+local function pulses_shown()
+  local cols = grid_size()
+  if cols >= 16 then return 0, math.min(P, 16) end
+  local n = math.min(P // 2, cols)
+  return second_half and n or 0, n
 end
 
 local function grid_redraw()
   if not g then return end
   g:all(0)
   local now = util.time()
+  local cols, rows = grid_size()
+  local L = grid_layout()
   if splashing() then
-    -- the opening on the grid: a ripple from the middle at each sound
+    -- the opening on the grid: a ripple from the middle at each sound; drawn
+    -- on sixteen by eight, whatever the grid's size
     local t = now - splash_t0
     for i = 0, 4 do
       local a = t - (0.45 + i * 0.25)
       if a >= 0 and a < 0.6 then
         local r = a * 22
-        for x = 1, 16 do
-          for y = 1, 8 do
-            local d = math.sqrt((x - 8.5) ^ 2 + ((y - 4.5) * 1.6) ^ 2)
+        for x = 1, cols do
+          for y = 1, rows do
+            local gx, gy = (x - 0.5) * 16 / cols + 0.5, (y - 0.5) * 8 / rows + 0.5
+            local d = math.sqrt((gx - 8.5) ^ 2 + ((gy - 4.5) * 1.6) ^ 2)
             local l = math.floor(12 * (1 - a / 0.6) * math.max(0, 1 - math.abs(d - r) / 1.5) + 0.5)
             if l > 0 then g:led(x, y, util.clamp(l, 0, 15)) end
           end
@@ -1094,22 +1132,23 @@ local function grid_redraw()
     g:refresh()
     return
   end
-  if recording_view() then
-    for x = 1, 16 do
+  local function pads(y0, y1)
+    for x = 1, cols do
       local z = zone_of_x(x)
-      for y = 1, 7 do g:led(x, y, ({ 2, 3, 4 })[z]) end
+      local l = ({ 2, 3, 4 })[z]
+      if zone_flash and z == zone_flash.z and now - zone_flash.t < 0.12 then l = 12 end
+      for y = y0, y1 do g:led(x, y, l) end
     end
-    if zone_flash and now - zone_flash.t < 0.12 then
-      for x = 1, 16 do
-        if zone_of_x(x) == zone_flash.z then for y = 1, 7 do g:led(x, y, 12) end end
-      end
-    end
+  end
+  if recording_view() then
+    pads(1, L.rec[2] - 1)
   else
     local col
     if cyc_start and section ~= "idle" then
       col = math.floor(util.clamp((now - cyc_start) / cyc_dur, 0, 0.999) * P)
     end
-    for p = 0, math.min(P, 16) - 1 do
+    local p0, n = pulses_shown()
+    for p = p0, p0 + n - 1 do
       local x = p + 1
       local k, s, h = arr.k:sub(x, x), arr.s:sub(x, x), arr.h:sub(x, x)
       local lv = { 0, 0, 0, 0, 0, 0, 0 }
@@ -1126,23 +1165,26 @@ local function grid_redraw()
           lv[y] = 15
         end
       end
-      for _, n in ipairs(bass_shown) do
-        if math.floor(n.pos) == p then lv[7] = util.clamp(math.floor((n.note - 20) / 3), 3, 13) end
+      for _, b in ipairs(bass_shown) do
+        if math.floor(b.pos) == p then lv[L.bass] = util.clamp(math.floor((b.note - 20) / 3), 3, 13) end
       end
-      for y = 1, 7 do
+      for y = 1, L.bass do
         local l = lv[y]
         if col == p and l < 2 and y <= 5 then l = 2 end
-        g:led(x, y, util.clamp(l, 0, 15))
+        g:led(x - p0, y, util.clamp(l, 0, 15))
       end
     end
   end
-  -- the bottom row
-  g:led(1, 8, recording_view() and 15 or 5)
-  g:led(2, 8, (section ~= "idle") and 12 or 5)
-  g:led(3, 8, (section == "solo") and 15 or 4)
+  if L.pads then pads(L.pads, rows) end
+  -- what is played, what is muted
+  local function led(k, dx, l) g:led(L[k][1] + dx, L[k][2], l) end
+  led("rec", 0, recording_view() and 15 or 5)
+  led("play", 0, (section ~= "idle") and 12 or 5)
+  led("solo", 0, (section == "solo") and 15 or 4)
   local e = params:get("energy")
-  for i = 1, 4 do g:led(4 + i, 8, (e >= i * 25 - 12) and 10 or 2) end
-  for i, grp in ipairs(MUTES) do g:led(9 + i, 8, muted[grp] and 2 or 9) end
+  for i = 1, 4 do led("energy", i - 1, (e >= i * 25 - 12) and 10 or 2) end
+  for i, grp in ipairs(MUTES) do led("mutes", i - 1, muted[grp] and 2 or 9) end
+  if L.half then led("half", 0, second_half and 12 or 4) end
   g:refresh()
 end
 
@@ -1206,26 +1248,44 @@ end
 local function grid_key(x, y, z)
   if z == 1 and skip_splash() then return end
   local key = x .. "," .. y
-  if y == 8 then
+  local L = grid_layout()
+  -- the nth key of a group of n
+  local function nth(k, n)
+    local i = x - L[k][1] + 1
+    if y == L[k][2] and i >= 1 and i <= (n or 1) then return i end
+  end
+  if y >= L.rec[2] and y <= L.mutes[2] then
     if z == 1 then
-      if x == 1 then if not recording_view() then start_recording() end
-      elseif x == 2 then
+      if nth("rec") then if not recording_view() then start_recording() end
+      elseif nth("play") then
         held[key] = util.time()
         clock.run(function()
           clock.sleep(K2_HOLD)
           if held[key] then held[key] = nil; k2_hold() end
         end)
-      elseif x == 3 then solo_now()
-      elseif x >= 5 and x <= 8 then params:set("energy", (x - 4) * 25)
-      elseif x >= 10 and x <= 15 then
-        local grp = MUTES[x - 9]
+      elseif nth("solo") then solo_now()
+      elseif nth("energy", 4) then params:set("energy", nth("energy", 4) * 25)
+      elseif nth("mutes", 6) then
+        local grp = MUTES[nth("mutes", 6)]
         muted[grp] = not muted[grp]
         if grp == "bass" and muted.bass then engine.bass_cut() end
+      elseif L.half and nth("half") then
+        second_half = not second_half
       end
     else
-      if x == 2 and held[key] then held[key] = nil; k2_press() end
+      if nth("play") and held[key] then held[key] = nil; k2_press() end
     end
     grid_dirty = true
+    return
+  end
+  if y > 8 then
+    -- the pads, to play along (or to record)
+    if z == 1 and L.pads and y >= L.pads then
+      local zn = zone_of_x(x)
+      zone_flash = { z = zn, t = util.time() }
+      if recording_view() then zone_tap(zn, 0.9) else drum_now(({ "kick", "snare", "hat" })[zn], 0.9) end
+      grid_dirty = true
+    end
     return
   end
   if recording_view() then
@@ -1238,8 +1298,10 @@ local function grid_key(x, y, z)
     return
   end
   if y < 2 or y > 5 then return end
+  local p0, n = pulses_shown()
+  if grid_size() < 16 and x > n then return end
   if z == 1 then
-    held[key] = util.time()
+    held[key] = p0 + x
     clock.run(function()
       clock.sleep(HOLD)
       if held[key] then
@@ -1249,8 +1311,9 @@ local function grid_key(x, y, z)
     end)
   else
     if held[key] then
+      local at = held[key]
       held[key] = nil
-      edit_step(y, x)
+      edit_step(y, at)
     end
   end
 end

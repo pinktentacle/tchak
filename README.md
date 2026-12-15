@@ -71,7 +71,10 @@ rows 2-5 to change that stroke (a kick: off, on, accent; a snare: on,
 accent, ghost, cross-stick; a hat: on, accent; row 2 opens or closes the
 hat). Hold one to hear its drum. Bottom row: record, play (hold: the
 end), solo, four energy keys, mutes for kick, snare, hats, cymbals,
-percussion and bass.
+percussion and bass. On a grid of 64 half the cycle is shown, the bass on
+row 6, then record, play, solo and the energy on row 7, the mutes on row 8,
+whose last key goes to the other half. On a grid of 256, rows 10 to 16 are
+the three pads, always there to play along.
 
 ## How it plays
 
