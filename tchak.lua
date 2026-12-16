@@ -862,7 +862,7 @@ process_recording = function()
   end
   if #taps < 2 then
     local quiet = (r.src == "voice") and not heard_any
-    say(quiet and "heard nothing: is the input on?" or "heard nothing", 2.2)
+    say(quiet and "heard nothing: input on?" or "heard nothing", 2.2)
     if section == "count" and not playing then section = "idle"; T_next = nil; queue = {} end
     return
   end
