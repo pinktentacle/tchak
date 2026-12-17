@@ -1,5 +1,7 @@
 # tchak
 
+![the opening: a mouth beatboxes the title](screenshots/opening.png)
+
 Beatbox a groove and a band plays it, better. Press K3, say *boum*,
 *tchak*, *ts* into the microphone for two bars, and tchak hears it: which
 sound is a kick, a snare or a hi-hat, where each fell, how late you are.
@@ -8,13 +10,6 @@ closest to, and a drummer and a bass player take it from there: fills at
 the end of the phrases, crashes, a ride in the second eight bars, breaks,
 drum solos made from your groove, and an ending. No microphone? Tap it on
 the grid, the keys or a MIDI pad, or let the demo beatboxer show you.
-
-![the opening: a mouth beatboxes the title](screenshots/opening.png)
-![recording: each sound you make, in the lane of the drum it stands for, where it fell](screenshots/recording.png)
-![heard: your sounds slide to their places, with the count before the band comes in](screenshots/heard.png)
-![the band playing: cymbals, hi-hat, snare, kick, and the bass under them](screenshots/groove.png)
-![a drum solo: the strokes flash as they sound](screenshots/solo.png)
-![a break](screenshots/break.png)
 
 ## Install
 
@@ -38,6 +33,40 @@ the grid, the keys or a MIDI pad, or let the demo beatboxer show you.
 | K1 + E1 | style |
 | K1 + E2 | groove (*auto* takes the one nearest yours) |
 | K1 + E3 | kit: by style, modelled, the 808 samples |
+
+**The screen.** On the left are the kit's four lanes: from the top, the
+cymbals, the hi-hat, the snare and the kick. Each column is a pulse of the
+bar, and a dot is a stroke, which flashes as it sounds. The dashes under them
+are the bass, higher for a higher note. On the right are the groove, its style,
+what tchak is doing (*recording*, *groove*, *solo*, *break*) with the tempo,
+the source and the kit, then two bars: *fix* is the correction (E2) and
+*fire* the energy (E3). The four small squares at the top are the four bars of
+the phrase.
+
+While you record, a mouth at the top left opens with your voice, and each
+sound it hears is drawn in the lane of the drum it stands for, where it fell in
+the bar. *rec 2/2* means the second bar of two. The wide mark is where the
+recording is now.
+
+![recording: each sound you make, in the lane of the drum it stands for, where it fell](screenshots/recording.png)
+
+When the recording ends, your sounds slide to the places they were put right
+to, and a count of four comes before the band plays.
+
+![heard: your sounds slide to their places, with the count before the band comes in](screenshots/heard.png)
+
+Then the band plays your groove, with the bass under it.
+
+![the band playing: cymbals, hi-hat, snare, kick, and the bass under them](screenshots/groove.png)
+
+K2 while it plays makes a break, and the screen says *break*.
+
+![a break](screenshots/break.png)
+
+K1 + K3 starts a drum solo, and the screen says *solo*. The strokes flash as
+they sound.
+
+![a drum solo: the strokes flash as they sound](screenshots/solo.png)
 
 **Beatboxing.** Three sounds are enough: a low *boum* for the kick, a
 *tchak*, *pf* or *k* for the snare, a *ts* for the hi-hat; hold it,
